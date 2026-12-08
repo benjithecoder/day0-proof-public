@@ -1,0 +1,181 @@
+# Day-0 test 3 (throwaway; removed in commit 2): one Claude think job on ubuntu-slim with the
+# AD-6 flags and a sample pack, once with --output-format json and once with stream-json.
+# Started by the founder (workflow_dispatch) only after confirming usage credits are OFF (INV-25).
+# The only credential is CLAUDE_CODE_OAUTH_TOKEN, in the Claude step's env only (INV-20, INV-21).
+name: day0-think-slim
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DISABLE_AUTOUPDATER: "1"
+  CLI_VERSION: "2.1.332"
+  KIT: day-0-kit
+  PROMPT: "Use the day0-pack-reader skill to read the Day-0 pack in this directory and return its structured output."
+
+jobs:
+  json:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Check out the sample pack only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            day-0-kit/test-3-pack
+
+      - name: Set up Node 26.14.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+
+      - name: Forbidden-env check (fails before Claude starts)
+        run: |
+          bad=0
+          for v in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
+            if [ -n "${!v+x}" ]; then echo "FORBIDDEN: $v is set"; bad=1; fi
+          done
+          if grep -rqs apiKeyHelper "$HOME/.claude"; then echo "FORBIDDEN: apiKeyHelper found"; bad=1; fi
+          [ "$bad" = "0" ] && echo "env check: pass (none of the six variables set, no apiKeyHelper)"
+          exit "$bad"
+
+      - name: Install the pinned Claude Code CLI (install scripts on)
+        run: npm install -g --allow-scripts=@anthropic-ai/claude-code "@anthropic-ai/claude-code@${CLI_VERSION}"
+
+      - name: Assert claude --version
+        run: |
+          v="$(claude --version)"
+          echo "claude --version: $v"
+          case "$v" in "${CLI_VERSION} "*|"${CLI_VERSION}") ;; *) echo "version mismatch"; exit 1 ;; esac
+
+      - name: Copy the pack out of the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack/.claude/skills/day0-pack-reader"
+          cp "$KIT/test-3-pack/skill/day0-pack-reader/SKILL.md" "$RUNNER_TEMP/pack/.claude/skills/day0-pack-reader/SKILL.md"
+          cp "$KIT/test-3-pack/input.md" "$RUNNER_TEMP/pack/input.md"
+          find "$RUNNER_TEMP/pack" -type f | sed "s#^$RUNNER_TEMP/##"
+
+      - name: Run claude -p (json)
+        id: claude
+        working-directory: ${{ runner.temp }}/pack
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          for v in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
+            if [ -n "${!v+x}" ]; then echo "FORBIDDEN: $v is set"; exit 1; fi
+          done
+          SCHEMA="$(cat "$GITHUB_WORKSPACE/$KIT/test-3-pack/schema.json")"
+          SETTINGS='{"disableAllHooks":true,"permissions":{"allow":["Skill"]}}'
+          echo "flags: -p <prompt> --output-format json --json-schema <schema.json> --tools Read,Skill --disallowedTools Bash mcp__* --permission-mode dontAsk --strict-mcp-config --max-turns 6 --settings $SETTINGS (no --bare)"
+          set +e
+          claude -p "$PROMPT" \
+            --output-format json \
+            --json-schema "$SCHEMA" \
+            --tools "Read,Skill" \
+            --disallowedTools "Bash" "mcp__*" \
+            --permission-mode dontAsk \
+            --strict-mcp-config \
+            --max-turns 6 \
+            --settings "$SETTINGS" \
+            > "$RUNNER_TEMP/result.json" 2> "$RUNNER_TEMP/stderr.txt"
+          code=$?
+          set -e
+          echo "claude exit code: $code"
+          echo "stderr lines: $(wc -l < "$RUNNER_TEMP/stderr.txt")"
+          if [ "$code" != "0" ]; then echo "--- stderr tail (secrets are masked by Actions) ---"; tail -n 20 "$RUNNER_TEMP/stderr.txt"; fi
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Check the result
+        run: |
+          echo "claude exit code: ${{ steps.claude.outputs.exit_code }}"
+          node "$KIT/test-3-pack/check-result.mjs" --format json \
+            --skill "$KIT/test-3-pack/skill/day0-pack-reader/SKILL.md" \
+            --input "$KIT/test-3-pack/input.md" "$RUNNER_TEMP/result.json"
+
+  stream-json:
+    needs: json
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Check out the sample pack only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            day-0-kit/test-3-pack
+
+      - name: Set up Node 26.14.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+
+      - name: Forbidden-env check (fails before Claude starts)
+        run: |
+          bad=0
+          for v in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
+            if [ -n "${!v+x}" ]; then echo "FORBIDDEN: $v is set"; bad=1; fi
+          done
+          if grep -rqs apiKeyHelper "$HOME/.claude"; then echo "FORBIDDEN: apiKeyHelper found"; bad=1; fi
+          [ "$bad" = "0" ] && echo "env check: pass (none of the six variables set, no apiKeyHelper)"
+          exit "$bad"
+
+      - name: Install the pinned Claude Code CLI (install scripts on)
+        run: npm install -g --allow-scripts=@anthropic-ai/claude-code "@anthropic-ai/claude-code@${CLI_VERSION}"
+
+      - name: Assert claude --version
+        run: |
+          v="$(claude --version)"
+          echo "claude --version: $v"
+          case "$v" in "${CLI_VERSION} "*|"${CLI_VERSION}") ;; *) echo "version mismatch"; exit 1 ;; esac
+
+      - name: Copy the pack out of the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack/.claude/skills/day0-pack-reader"
+          cp "$KIT/test-3-pack/skill/day0-pack-reader/SKILL.md" "$RUNNER_TEMP/pack/.claude/skills/day0-pack-reader/SKILL.md"
+          cp "$KIT/test-3-pack/input.md" "$RUNNER_TEMP/pack/input.md"
+          find "$RUNNER_TEMP/pack" -type f | sed "s#^$RUNNER_TEMP/##"
+
+      - name: Run claude -p (stream-json)
+        id: claude
+        working-directory: ${{ runner.temp }}/pack
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          for v in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do
+            if [ -n "${!v+x}" ]; then echo "FORBIDDEN: $v is set"; exit 1; fi
+          done
+          SCHEMA="$(cat "$GITHUB_WORKSPACE/$KIT/test-3-pack/schema.json")"
+          SETTINGS='{"disableAllHooks":true,"permissions":{"allow":["Skill"]}}'
+          echo "flags: -p <prompt> --output-format stream-json --verbose --json-schema <schema.json> --tools Read,Skill --disallowedTools Bash mcp__* --permission-mode dontAsk --strict-mcp-config --max-turns 6 --settings $SETTINGS (no --bare)"
+          set +e
+          claude -p "$PROMPT" \
+            --output-format stream-json \
+            --verbose \
+            --json-schema "$SCHEMA" \
+            --tools "Read,Skill" \
+            --disallowedTools "Bash" "mcp__*" \
+            --permission-mode dontAsk \
+            --strict-mcp-config \
+            --max-turns 6 \
+            --settings "$SETTINGS" \
+            > "$RUNNER_TEMP/result.jsonl" 2> "$RUNNER_TEMP/stderr.txt"
+          code=$?
+          set -e
+          echo "claude exit code: $code"
+          echo "stderr lines: $(wc -l < "$RUNNER_TEMP/stderr.txt")"
+          if [ "$code" != "0" ]; then echo "--- stderr tail (secrets are masked by Actions) ---"; tail -n 20 "$RUNNER_TEMP/stderr.txt"; fi
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Check the result
+        run: |
+          echo "claude exit code: ${{ steps.claude.outputs.exit_code }}"
+          node "$KIT/test-3-pack/check-result.mjs" --format stream-json \
+            --skill "$KIT/test-3-pack/skill/day0-pack-reader/SKILL.md" \
+            --input "$KIT/test-3-pack/input.md" "$RUNNER_TEMP/result.jsonl"

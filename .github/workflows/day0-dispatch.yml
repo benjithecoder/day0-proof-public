@@ -1,0 +1,55 @@
+# Day-0 test 7, first run (throwaway; removed in commit 2): started by the test Worker's
+# repository_dispatch (fine-grained token). Prints the payload's key names and count, then
+# dispatches day0-followup with its own GITHUB_TOKEN (AD-24, OQ-46).
+name: day0-dispatch
+
+on:
+  repository_dispatch:
+    types: [day0-dispatch]
+
+permissions:
+  contents: write # repository_dispatch with GITHUB_TOKEN needs Contents: write
+
+jobs:
+  first:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Print payload key names and count
+        env:
+          PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+        run: |
+          node -e '
+            const p = JSON.parse(process.env.PAYLOAD || "{}");
+            const keys = Object.keys(p);
+            console.log("run_id=" + process.env.GITHUB_RUN_ID);
+            console.log("payload keys (" + keys.length + "): " + keys.join(", "));
+            console.log("correlation_id=" + (p.correlation_id || "missing"));
+            if (keys.length > 10) { console.log("C-4 cap exceeded"); process.exit(1); }
+          '
+
+      - name: Dispatch day0-followup with GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORRELATION_ID: ${{ github.event.client_payload.correlation_id }}
+        run: |
+          node -e '
+            const body = {
+              event_type: "day0-followup",
+              client_payload: { app: "foodie", job: "day0-followup", correlation_id: process.env.CORRELATION_ID || "", founder_initiated: false, contract_version: "1.0" },
+            };
+            fetch("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + "/dispatches", {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + process.env.GH_TOKEN,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "day0-dispatch-workflow",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify(body),
+            }).then((r) => {
+              console.log("followup dispatch status=" + r.status + " at " + new Date().toISOString());
+              if (r.status !== 204) process.exit(1);
+            }, () => { console.log("followup dispatch failed (network)"); process.exit(1); });
+          '

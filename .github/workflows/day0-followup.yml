@@ -1,0 +1,19 @@
+# Day-0 test 7, follow-up run (throwaway; removed in commit 2): started by day0-dispatch's
+# GITHUB_TOKEN. Marker only. It has no dispatch step, so the chain cannot loop.
+name: day0-followup
+
+on:
+  repository_dispatch:
+    types: [day0-followup]
+
+permissions: {}
+
+jobs:
+  followup:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Marker
+        env:
+          CORRELATION_ID: ${{ github.event.client_payload.correlation_id }}
+        run: echo "DAY0 FOLLOWUP MARKER run_id=${GITHUB_RUN_ID} correlation_id=${CORRELATION_ID} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"

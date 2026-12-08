@@ -1,0 +1,17 @@
+# Day-0 test 6 (throwaway; removed in commit 2): the break-glass path, run from GitHub Mobile.
+# The real workflow (epic-runner-and-guard) calls the tighten-only function and disables the
+# dispatch workflows (AD-29, INV-8). This one only prints a marker and holds no secret.
+name: stop everything
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  stop:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Marker
+        run: echo "DAY0 STOP-EVERYTHING MARKER run_id=${GITHUB_RUN_ID} started_by=workflow_dispatch at $(date -u +%Y-%m-%dT%H:%M:%SZ)"

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["skill_marker", "item_count", "items"],
+  "properties": {
+    "skill_marker": {
+      "type": "string",
+      "minLength": 8,
+      "description": "The marker value written in the day0-pack-reader skill."
+    },
+    "item_count": { "type": "integer", "minimum": 0 },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title"],
+        "properties": { "title": { "type": "string", "minLength": 1 } }
+      }
+    }
+  }
+}
