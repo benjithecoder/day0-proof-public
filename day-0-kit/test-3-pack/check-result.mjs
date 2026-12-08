@@ -98,6 +98,10 @@ export function checkResult(text, format, { marker, titles }) {
   if (result && result.api_error_status !== undefined && result.api_error_status !== null) {
     say('api_error_status', String(result.api_error_status));
   }
+  if (result && result.is_error && typeof result.result === 'string') {
+    // Only on an error: Claude's own error text (e.g. "Invalid API key"), credential-shaped strings redacted.
+    say('error text', result.result.replace(/sk-ant-[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 200));
+  }
   say(
     'permission_denials',
     result && Array.isArray(result.permission_denials)
