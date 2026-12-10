@@ -1,11 +1,13 @@
-# Throwaway behaviour check (2026-12-10): apply skipped on cancel, a fourth job records the stop.
+# Throwaway behaviour check (2026-12-10): the four-job shape with Winston's exact conditions.
 name: sleeper4
 on:
   workflow_dispatch:
     inputs:
       think_seconds: { type: string, default: '300' }
       apply_seconds: { type: string, default: '0' }
+      record_seconds: { type: string, default: '0' }
       think_timeout: { type: string, default: '10' }
+      fail_guard: { type: boolean, default: false }
 permissions: {}
 concurrency:
   group: work-sleeper4
@@ -30,20 +32,44 @@ jobs:
     if: ${{ !cancelled() && needs.compile.outputs.claimed == 'true' }}
     runs-on: ubuntu-slim
     steps:
+      - name: Check out
+        run: echo "MARK4 checkout"
+      - name: Start check
+        run: echo "MARK4 start"
+      - name: Install
+        id: install
+        run: echo "MARK4 install"
       - name: Guard
-        run: echo "MARK4 guard pass"
+        id: guard
+        run: |
+          if [ "${{ inputs.fail_guard }}" = "true" ]; then echo "stop=kill_switch" >> "$GITHUB_OUTPUT"; echo "MARK4 GUARD-STOP"; exit 1; fi
+          echo "MARK4 guard pass"
       - name: Apply
-        run: sleep "${{ inputs.apply_seconds }}"; echo "MARK4 APPLIED"
+        env:
+          THINK_RESULT: ${{ needs.think.result }}
+        run: sleep "${{ inputs.apply_seconds }}"; echo "MARK4 APPLY think_result=$THINK_RESULT"
+      - name: Record stop
+        if: ${{ always() && steps.install.outcome == 'success' && steps.guard.outcome == 'failure' }}
+        run: echo "MARK4 RECORD-STOP-APPLY reason=${{ steps.guard.outputs.stop }}"
       - name: Delete test branch
-        if: always()
+        if: ${{ !cancelled() }}
         run: echo "MARK4 DELETE-BRANCH apply"
   stop:
     needs: [compile, think, apply]
     if: ${{ cancelled() && needs.compile.outputs.claimed == 'true' }}
     runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
+      - name: Check out
+        run: echo "MARK4 stop checkout"
+      - name: Start check
+        run: echo "MARK4 stop start"
+      - name: Install
+        run: echo "MARK4 stop install"
       - name: Record stop
-        run: echo "MARK4 RECORD-STOP think=${{ needs.think.result }} apply=${{ needs.apply.result }}"
+        run: sleep "${{ inputs.record_seconds }}"; echo "MARK4 RECORD-STOP-JOB think=${{ needs.think.result }} apply=${{ needs.apply.result }}"
       - name: Delete test branch
-        if: always()
+        if: ${{ always() }}
         run: echo "MARK4 DELETE-BRANCH stop"
