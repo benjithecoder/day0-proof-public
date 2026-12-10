@@ -1,0 +1,49 @@
+# Throwaway behaviour check (2026-12-10): apply skipped on cancel, a fourth job records the stop.
+name: sleeper4
+on:
+  workflow_dispatch:
+    inputs:
+      think_seconds: { type: string, default: '300' }
+      apply_seconds: { type: string, default: '0' }
+      think_timeout: { type: string, default: '10' }
+permissions: {}
+concurrency:
+  group: work-sleeper4
+  queue: max
+jobs:
+  compile:
+    runs-on: ubuntu-slim
+    outputs:
+      claimed: ${{ steps.c.outputs.claimed }}
+    steps:
+      - id: c
+        run: sleep 15; echo "claimed=true" >> "$GITHUB_OUTPUT"
+  think:
+    needs: compile
+    if: ${{ needs.compile.outputs.claimed == 'true' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: ${{ fromJSON(inputs.think_timeout) }}
+    steps:
+      - run: sleep "${{ inputs.think_seconds }}"
+  apply:
+    needs: [compile, think]
+    if: ${{ !cancelled() && needs.compile.outputs.claimed == 'true' }}
+    runs-on: ubuntu-slim
+    steps:
+      - name: Guard
+        run: echo "MARK4 guard pass"
+      - name: Apply
+        run: sleep "${{ inputs.apply_seconds }}"; echo "MARK4 APPLIED"
+      - name: Delete test branch
+        if: always()
+        run: echo "MARK4 DELETE-BRANCH apply"
+  stop:
+    needs: [compile, think, apply]
+    if: ${{ cancelled() && needs.compile.outputs.claimed == 'true' }}
+    runs-on: ubuntu-slim
+    steps:
+      - name: Record stop
+        run: echo "MARK4 RECORD-STOP think=${{ needs.think.result }} apply=${{ needs.apply.result }}"
+      - name: Delete test branch
+        if: always()
+        run: echo "MARK4 DELETE-BRANCH stop"
